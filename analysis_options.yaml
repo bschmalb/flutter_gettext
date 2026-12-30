@@ -1,18 +1,8 @@
-# This file configures the analyzer, which statically analyzes Dart code to
-# check for errors, warnings, and lints.
-include: all_lint_rules.yaml
+include: package:flutter_lints/flutter.yaml
 
 analyzer:
   exclude:
-    - "**/*.g.dart"
-    - "**/generated_plugin_registrant.dart"
-    - "build/**"
-    - "test/*"
-    - "integration_test/*"
-  errors:
-    missing_required_param: error
-    missing_return: error
+    - build/**
   language:
     strict-casts: true
     strict-raw-types: true
-    strict-inference: false

@@ -1,3 +1,16 @@
+## 3.0.0
+
+- **BREAKING CHANGE**:
+  - require Dart 3.14
+  - remove the unused `domain` parameter of `translate`
+  - remove `defaultLanguage`, `en.po` is always the fallback
+  - look up locales with a script code as `zh_Hant_TW.po` instead of `zh_TW.po`
+  - remove `GettextLocalizations.fromBytes`, use `GettextLocalizations.fromPO(utf8.decode(bytes))`
+  - remove the `gettext/` and `parser/` libraries, including the PO compiler
+- fix: entries that are not separated by a blank line no longer show the translation of the previous entry.
+- fix: use the last available plural form when a file has fewer forms than the language rule expects, instead of falling back to the key.
+- fix: unescape `\\` and `\r` in PO strings.
+
 ## 2.3.0
 
 - fix: avoid `loadString` isolate decoding for large `.po` assets so widget tests do not hang.

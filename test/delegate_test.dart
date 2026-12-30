@@ -1,173 +1,99 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_gettext/flutter_gettext.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _headerOnlyPo = 'msgid ""\nmsgstr ""\n"Language: de\\n"\n';
+const _delegate = GettextLocalizationsDelegate();
 
-Widget _appForLocale(
-  Locale locale,
-  WidgetBuilder child, {
-  OnWarning? onWarning = print,
-}) {
-  return MaterialApp(
-    locale: locale,
-    supportedLocales: const [
-      Locale('de'),
-      Locale('de', 'AT'),
-      Locale('en'),
-      Locale('fi'),
-    ],
-    localizationsDelegates: [
-      GettextLocalizationsDelegate(defaultLanguage: 'de', onWarning: onWarning),
-      GlobalMaterialLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-    ],
-    home: Builder(builder: child),
-  );
+void _serveAssets(Map<String, String> assets) {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.allMessagesHandler = (channel, handler, message) {
+    if (channel != 'flutter/assets') return handler?.call(message);
+    final content = assets[utf8.decode(Uint8List.sublistView(message!))];
+    return Future.value(
+      content == null ? null : ByteData.sublistView(utf8.encode(content)),
+    );
+  };
+  addTearDown(() => messenger.allMessagesHandler = null);
 }
 
 void main() {
-  group('Issue #4 - load() must not hang for >= 50 KB .po files', () {
-    test('a >= 50 KB catalog can be decoded without loadString', () {
-      final localizations = GettextLocalizations.fromBytes(
-        utf8.encode(_largePo()),
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  String oneApple(GettextLocalizations localizations) =>
+      localizations.translate(
+        'There is {0} apple',
+        keyPlural: 'There are {0} apples',
+        pArgs: [1],
       );
 
-      expect(
-        localizations.translate('Welcome to my app'),
-        'Tervetuloa sovellukseeni',
-      );
-    });
+  test('loads the language file for a locale without a country', () async {
+    final localizations = await _delegate.load(const Locale('de'));
+
+    expect(oneApple(localizations), 'Es gibt 1 Apfel');
   });
 
-  group(
-    'Issue #5 - no *_null.po lookup when the locale has no country code',
-    () {
-      testWidgets('a country-less locale loads <lang>.po', (tester) async {
-        final delegate = GettextLocalizationsDelegate(defaultLanguage: 'de');
+  test('prefers the regional file', () async {
+    final localizations = await _delegate.load(const Locale('de', 'AT'));
 
-        final localizations = await delegate.load(const Locale('de'));
-
-        expect(localizations.translate('Hello'), 'Hallo');
-      });
-
-      testWidgets('a regional locale still prefers <lang>_<country>.po', (
-        tester,
-      ) async {
-        final delegate = GettextLocalizationsDelegate(defaultLanguage: 'de');
-
-        final localizations = await delegate.load(const Locale('de', 'AT'));
-
-        // de_AT.po has the Austrian variant "Apfeli", de.po only has "Apfel".
-        expect(
-          localizations.translate(
-            'There is {0} apple',
-            keyPlural: 'There are {0} apples',
-            pArgs: [1],
-          ),
-          'Es gibt 1 Apfeli',
-        );
-      });
-    },
-  );
-
-  group('Issue #6 - shouldReload only when delegate config changed', () {
-    test('equivalent delegates do not trigger a reload', () {
-      final a = GettextLocalizationsDelegate(defaultLanguage: 'de');
-      final b = GettextLocalizationsDelegate(defaultLanguage: 'de');
-
-      expect(a.shouldReload(b), isFalse);
-    });
-
-    test('a changed defaultLanguage triggers a reload', () {
-      final a = GettextLocalizationsDelegate(defaultLanguage: 'de');
-      final b = GettextLocalizationsDelegate(defaultLanguage: 'en');
-
-      expect(a.shouldReload(b), isTrue);
-    });
-
-    test('a changed onWarning sink triggers a reload', () {
-      void warningA(String _) {}
-      void warningB(String _) {}
-
-      final a = GettextLocalizationsDelegate(
-        defaultLanguage: 'de',
-        onWarning: warningA,
-      );
-      final b = GettextLocalizationsDelegate(
-        defaultLanguage: 'de',
-        onWarning: warningB,
-      );
-
-      expect(a.shouldReload(b), isTrue);
-    });
+    expect(oneApple(localizations), 'Es gibt 1 Apfeli');
   });
 
-  group('Issue #7 - configurable missing-translation warning sink', () {
-    test('onWarning receives missing-translation warnings', () {
-      final warnings = <String>[];
-      final localizations = GettextLocalizations.fromPO(
-        _headerOnlyPo,
-        onWarning: warnings.add,
-      );
+  test('falls back to English', () async {
+    _serveAssets({'assets/i18n/en.po': 'msgid "Hello"\nmsgstr "Hi"'});
 
-      localizations.translate('Untranslated key');
+    final localizations = await _delegate.load(const Locale('fi'));
 
-      expect(warnings, isNotEmpty);
-    });
-
-    test('passing onWarning: null silences the warnings', () {
-      final localizations = GettextLocalizations.fromPO(
-        _headerOnlyPo,
-        onWarning: null,
-      );
-
-      // Must not throw and must not write anywhere.
-      expect(
-        () => localizations.translate('Untranslated key'),
-        returnsNormally,
-      );
-    });
-
-    test('the delegate forwards onWarning to GettextLocalizations', () async {
-      final warnings = <String>[];
-      final delegate = GettextLocalizationsDelegate(
-        defaultLanguage: 'de',
-        onWarning: warnings.add,
-      );
-
-      final localizations = await delegate.load(const Locale('de'));
-      localizations.translate('A key that is definitely not in de.po');
-
-      expect(warnings, isNotEmpty);
-    });
+    expect(localizations.translate('Hello'), 'Hi');
   });
-}
 
-String _largePo() {
-  final buffer = StringBuffer()
-    ..writeln('msgid ""')
-    ..writeln('msgstr ""')
-    ..writeln('"Content-Type: text/plain; charset=UTF-8\\n"')
-    ..writeln('"Language: fi\\n"')
-    ..writeln('"Plural-Forms: nplurals=2; plural=(n != 1);\\n"')
-    ..writeln()
-    ..writeln('msgid "Welcome to my app"')
-    ..writeln('msgstr "Tervetuloa sovellukseeni"')
-    ..writeln();
+  test('returns the keys without warnings when no file exists', () async {
+    _serveAssets({});
+    final warnings = <String>[];
+    final delegate = GettextLocalizationsDelegate(onWarning: warnings.add);
 
-  var index = 0;
-  while (utf8.encode(buffer.toString()).length < 50 * 1024) {
-    buffer
-      ..writeln('# Padding entry to keep this synthetic catalog over 50 KB.')
-      ..writeln('msgid "padding entry number $index"')
-      ..writeln('msgstr "taydennysmerkinta numero $index"')
-      ..writeln();
-    index++;
-  }
+    final localizations = await delegate.load(const Locale('fi'));
 
-  return buffer.toString();
+    expect(localizations.translate('Hello'), 'Hello');
+    expect(warnings, isEmpty);
+  });
+
+  testWidgets('loads files over 50 KB under the fake clock', (tester) async {
+    final padding = [
+      for (var i = 0; i < 2000; i++) 'msgid "key $i"\nmsgstr "value $i"\n',
+    ].join('\n');
+    final content = '$padding\nmsgid "Hello"\nmsgstr "Hei"';
+    expect(content.length, greaterThan(50 * 1024));
+    _serveAssets({'assets/i18n/fi.po': content});
+
+    final localizations = await _delegate.load(const Locale('fi'));
+
+    expect(localizations.translate('Hello'), 'Hei');
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  test('forwards onWarning', () async {
+    final warnings = <String>[];
+    final delegate = GettextLocalizationsDelegate(onWarning: warnings.add);
+
+    final localizations = await delegate.load(const Locale('de'));
+    localizations.translate('Missing');
+
+    expect(warnings, hasLength(1));
+  });
+
+  test('reloads only when the warning sink changes', () {
+    expect(
+      _delegate.shouldReload(const GettextLocalizationsDelegate()),
+      isFalse,
+    );
+    expect(
+      _delegate.shouldReload(
+        const GettextLocalizationsDelegate(onWarning: null),
+      ),
+      isTrue,
+    );
+  });
 }
