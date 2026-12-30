@@ -7,7 +7,7 @@ class PoParser {
   PoParser(this.data);
 
   Map<String, dynamic> parse({String? charset}) {
-    final nodes = data.split(RegExp(r'\r?\n')).map(Node.parse).fold(
+    final nodes = data.replaceAll('\r\n', '\n').split('\n').map(Node.parse).fold(
       <Node>[],
       _combine,
     );
@@ -199,6 +199,8 @@ String _unescape(String text) {
   }
 
   final newText = text.substring(1, text.length - 1);
+
+  if (!newText.contains(r'\')) return newText;
 
   return newText.replaceAll(r'\n', '\n').replaceAll(r"\'", "'").replaceAll(r'\"', '"').replaceAll(r'\t', '\t');
 }
